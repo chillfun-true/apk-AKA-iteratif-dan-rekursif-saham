@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pencarian Harga Saham (Binary Search)</title>
+<style>
+:root{--bg:#12161d;--card:#1c222c;--field:#12161d;--ink:#e8ecf2;--mute:#9aa4b2;--line:#333c49;--blue:#7aa2ff;--rk:#ffab70;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:20px}
+h1{font-size:19px;margin:0}h2{font-size:14px;margin:0 0 10px}
+p,small{color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0;overflow-x:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+label{flex:1;min-width:180px;color:var(--mute);font-size:12px}
+input,select{display:block;box-sizing:border-box;width:100%;margin-top:4px;padding:7px 9px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:5px;font:14px inherit}
+button{margin:12px 8px 0 0;padding:8px 14px;border-radius:5px;border:1px solid var(--blue);background:none;color:var(--blue);font:600 14px inherit;cursor:pointer}
+button.main{background:var(--blue);color:var(--bg)}
+button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px;border-bottom:1px solid var(--line);text-align:left}
+canvas{width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>Pencarian Harga Saham (Binary Search)</h1>
+<p>Data saham harian diurutkan, lalu dicari dengan binary search iteratif dan rekursif.</p>
+<section>
+<h2>1. Ambil data saham</h2>
+<div class="row">
+<label>File CSV (kolom Date, Close)<input type="file" id="file" accept=".csv"></label>
+<label>Cari berdasarkan<select id="key"><option value="date">Tanggal</option><option value="close">Harga close</option></select></label>
+</div>
+<div class="row"><label>Gabungkan banyak file CSV menjadi satu data (ribuan file boleh)<input type="file" id="multi" accept=".csv" multiple></label>
+<label>Atau pilih satu folder berisi banyak CSV<input type="file" id="folder" webkitdirectory multiple></label></div>
+<small id="info">Belum ada CSV: memakai data buatan.</small>
+</section>
+<section>
+<h2>2. Atur uji running time</h2>
+<div class="row">
+<label>Pendekatan<select id="algo"><option value="both">Bandingkan iteratif vs rekursif</option><option value="it">Iteratif</option><option value="rk">Rekursif</option></select></label>
+<label>Nilai dicari (boleh kosong)<input id="target" placeholder="YYYY-MM-DD atau harga, mis. 12.455"></label>
+</div>
+<div class="row"><label>Ukuran input n (pisahkan dengan koma)<input id="sizes" value="1, 10, 50, 100, 500, 1000, 2000, 5000, 10000"></label></div>
+<button class="main" id="run">Jalankan</button>
+<button id="cases">Uji kasus terbaik vs terburuk</button>
+</section>
+<section>
+<table><thead><tr><th>n</th><th>Kasus</th><th>Iteratif (ms)</th><th>Rekursif (ms)</th><th>Hasil</th></tr></thead>
+<tbody id="body"><tr><td colspan="5">Belum ada hasil.</td></tr></tbody></table>
+<small>Waktu adalah median dari 5 putaran, tiap putaran rata-rata ribuan pencarian. Kasus terbaik: target di tengah data. Terburuk: target tidak ada.</small>
+</section>
+<section><canvas id="chart" width="700" height="320"></canvas></section>
+<section id="box2" style="display:none"><canvas id="chart2" width="700" height="320"></canvas></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let D=null,SYN=null,sink=0;
+const SH=33554432;
+const tick=ms=>new Promise(r=>setTimeout(r,ms||0));
+function iterative(a,x){
+  let lo=0,hi=a.length-1;
+  while(lo<=hi){
+    const m=(lo+hi)>>>1,v=a[m];
+    if(v===x)return m;
+    if(v<x)lo=m+1;else hi=m-1;
+  }
+  return -1;
+}
+function recursive(a,x,lo=0,hi=a.length-1){
+  if(lo>hi)return -1;
+  const m=(lo+hi)>>>1,v=a[m];
+  if(v===x)return m;
+  return v<x?recursive(a,x,m+1,hi):recursive(a,x,lo,m-1);
+}
+function measure(f,a,x){
+  const t=[];
+  for(let r=0;r<5;r++){
+    let c=0,el;const s=performance.now();
+    do{for(let i=0;i<1000;i++)sink+=f(a,x);c+=1000;el=performance.now()-s}while(el<15);
+    t.push(el/c);
+  }
+  return t.sort((p,q)=>p-q)[2];
+}
+function dnum(v){
+  v=String(v).trim().replace(/"/g,"");
+  let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m)return m[1]*10000+m[2]*100+ +m[3];
+  m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m?m[3]*10000+m[1]*100+ +m[2]:NaN;
+}
+function dstr(n){return `${Math.floor(n/10000)}-${String(Math.floor(n/100)%100).padStart(2,"0")}-${String(n%100).padStart(2,"0")}`}
+function syn(){
+  if(SYN)return SYN;
+  const N=1000000,d=new Int32Array(N),c=new Float64Array(N);
+  for(let i=0;i<N;i++){d[i]=dnum(new Date(Date.UTC(1900,0,1)+i*864e5).toISOString());c[i]=(1000+i)/100}
+  return SYN={d,c,s:new Uint16Array(N),names:["data buatan"]};
+}
+function parse(text){
+  const L=text.split(/\r?\n/),sep=L[0].includes(";")?";":",";
+  const h=L[0].split(sep).map(x=>x.trim().replace(/"/g,"").toLowerCase()),di=h.indexOf("date"),ci=h.indexOf("close");
+  if(di<0||ci<0)return null;
+  const d=new Int32Array(L.length),c=new Float64Array(L.length);let k=0;
+  for(let i=1;i<L.length;i++){
+    if(!L[i])continue;
+    const r=L[i].split(sep),dn=dnum(r[di]),cv=Math.round(parseFloat(String(r[ci]).replace(/"/g,"").replace(",","."))*1e4)/1e4;
+    if(dn>0&&!isNaN(cv)){d[k]=dn;c[k]=cv;k++}
+  }
+  return {d:d.slice(0,k),c:c.slice(0,k)};
+}
+async function load(list){
+  const files=[...list].filter(f=>/\.csv$/i.test(f.name));
+  if(!files.length){$("info").textContent="Tidak ada file .csv yang dipilih.";return}
+  let parts=[];const names=[];let total=0,bad=0;
+  for(let i=0;i<files.length;i++){
+    const p=parse(await files[i].text());
+    if(p&&p.d.length){parts.push(p);names.push(files[i].name.replace(/\.csv$/i,""));total+=p.d.length}else bad++;
+    if(i%20===0){$("info").textContent=`Membaca file ${i+1} dari ${files.length}… (${total} baris)`;await tick()}
+  }
+  if(!total){$("info").textContent="Tidak ada file yang terbaca. Pastikan ada kolom Date dan Close.";return}
+  if(total>=SH){$("info").textContent=`Terlalu banyak data: ${total} baris (maksimal ${SH-1}).`;return}
+  $("info").textContent=`Menggabungkan dan mengurutkan ${total} baris…`;await tick(30);
+  const d=new Int32Array(total),c=new Float64Array(total),s=new Uint16Array(total);let o=0;
+  parts.forEach((p,j)=>{d.set(p.d,o);c.set(p.c,o);s.fill(j,o,o+p.d.length);o+=p.d.length});
+  parts=null;
+  const key=new Float64Array(total);
+  for(let i=0;i<total;i++)key[i]=d[i]*SH+i;
+  key.sort();
+  const D2=new Int32Array(total),C2=new Float64Array(total),S2=new Uint16Array(total);
+  for(let i=0;i<total;i++){const k=key[i],j=k-Math.floor(k/SH)*SH;D2[i]=d[j];C2[i]=c[j];S2[i]=s[j]}
+  D={d:D2,c:C2,s:S2,names};
+  $("info").textContent=`${names.length} file digabung${bad?`, ${bad} file dilewati`:""}. Total ${total} baris, ${dstr(D2[0])} sampai ${dstr(D2[total-1])}.`;
+}
+$("file").onchange=e=>load(e.target.files);
+$("multi").onchange=e=>load(e.target.files);
+$("folder").onchange=e=>load(e.target.files);
+
+function subset(n,k,DD){
+  if(k==="date")return DD.d.subarray(0,n);
+  const c=DD.c.slice(0,n);c.sort();return c;
+}
+function start(cases){
+  const DD=D||syn(),max=DD.d.length;
+  const sizes=[...new Set($("sizes").value.split(",").map(s=>Math.min(Math.floor(+s),max)).filter(n=>n>=1))].sort((a,b)=>a-b);
+  if(!sizes.length){$("body").innerHTML='<tr><td colspan="5">Isi ukuran n dengan angka minimal 1.</td></tr>';return}
+  const k=$("key").value,raw=$("target").value.trim(),mode=$("algo").value;
+  $("run").disabled=$("cases").disabled=true;
+  $("body").innerHTML='<tr><td colspan="5">Mengukur…</td></tr>';
+  setTimeout(()=>{
+    const none=k==="date"?99999999:Infinity,rows=[];
+    for(const n of sizes){
+      const a=subset(n,k,DD),mid=a[(n-1)>>1];
+      const user=raw===""?a[n>>2]:k==="close"?Math.round(parseFloat(raw.replace(",","."))*1e4)/1e4:dnum(raw);
+      for(const [name,x] of cases?[["Terbaik",mid],["Terburuk",none]]:[["Pencarian",user]]){
+        const i=iterative(a,x);
+        rows.push({n,name,it:mode!=="rk"?measure(iterative,a,x):null,rk:mode!=="it"?measure(recursive,a,x):null,
+          hasil:i<0?"Tidak ditemukan":k==="date"?`${dstr(a[i])}, ${DD.c[i]} (${DD.names[DD.s[i]]})`:(()=>{for(let j=0;j<n;j++)if(DD.c[j]===a[i])return `close ${a[i]}, tanggal ${dstr(DD.d[j])} (${DD.names[DD.s[j]]})`;return `close ${a[i]}`})()});
+      }
+    }
+    const fmt=v=>v===null?"-":v.toFixed(7);
+    $("body").innerHTML=rows.map(r=>`<tr><td>${r.n}</td><td>${r.name}</td><td>${fmt(r.it)}</td><td>${fmt(r.rk)}</td><td>${r.hasil}</td></tr>`).join("");
+    draw(rows,sizes,cases);
+    $("run").disabled=$("cases").disabled=false;
+  },30);
+}
+function draw(rows,sizes,cases){
+  const sets=cases?[["chart","Terbaik","Kasus terbaik"],["chart2","Terburuk","Kasus terburuk"]]:[["chart","Pencarian","Hasil pencarian"]];
+  $("box2").style.display=cases?"block":"none";
+  sets.forEach(([id,name,title])=>plot(id,rows.filter(r=>r.name===name),sizes,title));
+}
+function plot(id,rows,sizes,title){
+  const g=$(id).getContext("2d");g.clearRect(0,0,700,320);g.font="11px sans-serif";
+  const top=Math.max(...rows.flatMap(r=>[r.it||0,r.rk||0]),1e-9)*1.15;
+  const X=i=>80+i*590/Math.max(sizes.length-1,1),Y=v=>280-v/top*230;
+  g.strokeStyle="#333c49";g.fillStyle="#9aa4b2";g.lineWidth=1;
+  for(let i=0;i<=4;i++){const v=top*i/4;g.beginPath();g.moveTo(80,Y(v));g.lineTo(670,Y(v));g.stroke();g.fillText(v.toFixed(7),6,Y(v)+4)}
+  sizes.forEach((n,i)=>g.fillText(n,X(i)-10,298));
+  g.fillText("Running time (ms) terhadap n",6,314);
+  g.fillStyle="#e8ecf2";g.font="bold 13px sans-serif";g.fillText(title,80,16);g.font="11px sans-serif";
+  let lx=250;
+  for(const [p,label,color] of [["it","Iteratif","#7aa2ff"],["rk","Rekursif","#ffab70"]]){
+    if(rows[0][p]===null)continue;
+    g.strokeStyle=g.fillStyle=color;g.lineWidth=2;g.beginPath();
+    rows.forEach((r,i)=>i?g.lineTo(X(i),Y(r[p])):g.moveTo(X(i),Y(r[p])));g.stroke();
+    rows.forEach((r,i)=>g.fillRect(X(i)-2,Y(r[p])-2,4,4));
+    g.fillText("■ "+label,lx,16);lx+=90;
+  }
+}
+$("run").onclick=()=>start(false);
+$("cases").onclick=()=>start(true);
+</script>
+</body>
+</html>
